@@ -1,0 +1,34 @@
+[project]
+name = "sadm-tools"
+version = "1.1.1"
+description = "A collection of tools useful for dealing with Serialized ADM as specified in Recommendation ITU-R BS.2125, ST 2116, ST 2127-2"
+authors = [
+  { name = "James Cowdery", email = "jtc@dolby.com" },
+]
+readme = "README.md"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+requires-python = ">=3"
+dependencies = [
+  "numpy>=1.24.4",
+  "soundfile>=0.12.1",
+]
+
+[project.scripts]
+sadm2wav="sadm2wav.sadm2wav:main"
+mga_muxer="mga.mga_muxer_main:main"
+mga_demuxer="mga.mga_demuxer_main:main"
+sadm_analyzer="sadm_analyzer.sadm_analyzer:main"
+
+[tool.setuptools.packages.find]
+# All the following settings are optional:
+where = ["."]  # ["."] by default
+namespaces = false  # true by default
+
+[build-system]
+requires = ["setuptools>=61.2", "wheel"]
+
+[tool.setuptools]
+include-package-data = true
