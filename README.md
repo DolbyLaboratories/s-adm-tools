@@ -30,7 +30,7 @@ Use the lastest wheel file found in the dist directory and install using pip lik
 
 Alternatively the latest version of these tools should be available on Pypi
 
-`pip3 install s-adm-tools`
+`pip3 install sadm-tools`
 
 # Running the tools
 
