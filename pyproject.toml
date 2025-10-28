@@ -1,6 +1,6 @@
 [project]
 name = "sadm-tools"
-version = "1.1.1"
+version = "1.1.2"
 description = "A collection of tools useful for dealing with Serialized ADM as specified in Recommendation ITU-R BS.2125, ST 2116, ST 2127-2"
 authors = [
   { name = "James Cowdery", email = "jtc@dolby.com" },

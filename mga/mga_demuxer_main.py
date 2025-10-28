@@ -45,8 +45,9 @@ import time
 import mga.mga_file
 import numpy as np
 import math
+import xml.etree.ElementTree as Et
 
-__version__ = 'v0.9.4'
+__version__ = 'v1.0.1'
 
 
 def get_cmd_stdio(args):
@@ -107,23 +108,84 @@ def main():
                         default='mga_demux_out.wav', help='Audio wav filename for output (default: %(default)s)')
     parser.add_argument('-os', '--output_sadm_xml_folder', type=str,
                         default='mga_demux_out', help='Folder name to write SADM XML files (default: %(default)s)')
+    parser.add_argument('-b', '--bits_per_sample', type=int,
+                        default=0, help='Bit depth from MGA Essence Descriptor')
+    parser.add_argument('-c', '--channels', type=int,
+                        default=0, help='Number of channels from MGA Essence Descriptor')
+    parser.add_argument('-s', '--samplerate', type=int,
+                        default=0, help='Sampling Rate from MGA Essence Descriptor')
+
     parser.add_argument('--debug', action='store_const', const=True,
                         default=False, help='Enables debug mode (default: %(default)s)')
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}", help="Show program's version number and exit.")
+
     args = parser.parse_args()
 
     if args.input_mga_file is None:
         raise ValueError('Error: no intput MGA filename')
 
     filename = args.input_mga_file.name
+    filename_stem, filename_ext = os.path.splitext(filename)
+    audio_info_xml_filename = filename_stem + ".audio_info.xml"
     mga_file = mga.mga_file.MGAFile(filename, 'r')
 
     mga_file_info = mga_file.get_info()
     if mga_file_info is None:
         raise Exception('Error: Input MGA file is invalid')
 
-    if mga_file_info.bits_per_sample == 16:
+    # Start with MGA values as the default
+    # override first with XML file and then switches
+    bits_per_sample = mga_file_info.bits_per_sample
+    samplerate = mga_file_info.samplerate
+    channels = mga_file_info.channels
+
+    if os.path.exists(audio_info_xml_filename):
+        print("Using ", audio_info_xml_filename)
+        tree = Et.parse(audio_info_xml_filename)
+        root = tree.getroot()
+#        for child in root:
+#            print(child.tag, child.attrib)
+        xml_channels = root.find('channels')
+        xml_bits_per_sample = root.find('bitDepth')
+        xml_samplerate = root.find('samplingRate')
+        if (xml_channels == None):
+            print("Warning: Audio channel information missing from ", audio_info_xml_filename)
+        else:
+            channels = int(xml_channels.text)
+        if (xml_bits_per_sample == None):
+            print("Warning: Bit depth information missing from ", audio_info_xml_filename)
+        else:
+            bits_per_sample = int(xml_bits_per_sample.text)
+        if (xml_samplerate == None):
+            print("Warning: Sample rate information missing from ", audio_info_xml_filename)
+        else:
+            samplerate = int(xml_samplerate.text)
+    else:
+        print("Warning: audio_info.xml not found, using audio information from S-ADM as a backup")
+        print("If the audio information in the S-ADM was not present or varies dynamically then the audio may be corrupted")
+
+    # Check for command line flags which overwrite any previously found values
+    if args.bits_per_sample > 0:
+        bits_per_sample = args.bits_per_sample
+    if args.channels > 0:
+        channels = args.channels
+    if args.samplerate > 0:
+        samplerate = args.samplerate
+
+
+    if channels == 0:
+        raise Exception('Unable to determine number of audio chanels')
+    if samplerate == 0:
+        raise Exception('Unable to determine audio sampling rate')
+    if bits_per_sample == 0:
+        raise Exception('Unable to determine audio bit depth')
+
+    if samplerate != 48000:
+        raise Exception('Invalid sample rate, only 48kHz supported')
+
+    if bits_per_sample == 16:
         mga_audio_subtype = 'PCM_16'
-    elif mga_file_info.bits_per_sample == 24:
+    elif bits_per_sample == 24:
         mga_audio_subtype = 'PCM_24'
     else:
         raise Exception('Error: Audio in MGA file uses an unsupported bit depth, only 16 & 24 bit supported')
@@ -131,17 +193,21 @@ def main():
     if args.output_audio_wav is None:
         raise ValueError('Error: no intput MGA filename')
     try:
-        audio_wav_file = sf.SoundFile(args.output_audio_wav.name, 'w', mga_file_info.samplerate,
-                                      mga_file_info.channels, mga_audio_subtype, 'LITTLE',
+        audio_wav_file = sf.SoundFile(args.output_audio_wav.name, 'w', samplerate,
+                                      channels, mga_audio_subtype, 'LITTLE',
                                       'WAV')  # little endian wave file
     except sf.SoundFileError as e:
         raise sf.SoundFileError("Error: Unable to open audio output file", e, e.args)
 
     if not os.path.exists(args.output_sadm_xml_folder):
-        os.mkdir(args.output_sadm_xml_folder)
+        os.mkdir(args.output_sadm_xml_folder)        
+
 
     last_sadm_xml_frame = ''
     print("Reading ", filename, '...')
+    print("Bit Depth: ", bits_per_sample)
+    print("Number of Audio Channels", channels)
+    print("Sample Rate: ", samplerate)
     start_time = time.time()
     frame_no = 1
     while not mga_file.eof():
@@ -162,11 +228,11 @@ def main():
                 last_sadm_xml_frame = sadm_xml
 
         if len(audio_frame_bytes) > 0:
-            if mga_file_info.bits_per_sample == 16:
+            if bits_per_sample == 16:
                 audio_frame = np.frombuffer(audio_frame_bytes, dtype=np.dtype(np.int16).newbyteorder('<'))
-                audio_frame = audio_frame.reshape(int(len(audio_frame_bytes) / (2 * mga_file_info.channels)), mga_file_info.channels)
-            elif mga_file_info.bits_per_sample == 24:
-                audio_frame = convert_bytes_to_24bit_np_array(audio_frame_bytes, mga_file_info.channels)
+                audio_frame = audio_frame.reshape(int(len(audio_frame_bytes) / (2 * channels)), channels)
+            elif bits_per_sample == 24:
+                audio_frame = convert_bytes_to_24bit_np_array(audio_frame_bytes, channels)
             else:
                 raise Exception('Error: Audio in MGA file uses an unsupported bit depth, only 16 & 24 bit supported')
             if audio_frame is None:

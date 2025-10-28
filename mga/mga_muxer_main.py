@@ -39,6 +39,7 @@
 
 import argparse
 import sys
+import os
 import subprocess
 import math
 import xml.etree.ElementTree as Et
@@ -49,7 +50,7 @@ import time
 import mga.mga_file
 
 
-__version__ = 'v0.9.6'
+__version__ = 'v1.0.1'
 
 
 def get_cmd_stdio(args):
@@ -112,7 +113,7 @@ def ndarray_to_24bits_bytes(arr):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Metadata Guided Audio (MGA) Muxer')
+    parser = argparse.ArgumentParser(description='Metadata Guided Audio (MGA) Muxer v')
 
     parser.add_argument('-is', '--input_sadm_xml', type=argparse.FileType('r'),
                         default="input_sadm.xml", help='Serial ADM XML filename for input (default: %(default)s)')
@@ -129,6 +130,8 @@ def main():
                         default=False, help='Applies gzip compression to XML before muxing (default: %(default)s)')
     parser.add_argument('--debug', action='store_const',  const=True,
                         default=False, help='Enables debug mode (default: %(default)s)')
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}", help="Show program's version number and exit."
+)
     args = parser.parse_args()
 
     frame_rate_cadence = []
@@ -173,6 +176,7 @@ def main():
 
     # Update S-ADM element frameFormat attribute flowID with new UUID
     frame_format.set('flowID', str(uuid.uuid4()))
+    frame_format.set('duration', f'00:00:00.0{frame_rate_cadence[0]:0>4}S48000')
 
     num_audio_samples = audio_wav_file.seek(0, SEEK_END)
 
@@ -184,7 +188,7 @@ def main():
     # Insert and set all UID element occurrences with attributes sampleRate and bitDepth from info in wave file
     for i in range(0, len(uid_elements)):
         uid_elements[i].set('sampleRate', str(audio_wav_file.samplerate))
-        uid_elements[i].set('bitDepth', bits_per_sample)
+        uid_elements[i].set('bitDepth', str(bits_per_sample))
 
     xml_decl = '<?xml version="1.0" encoding="UTF-8"?>' + '\n'
 
@@ -217,17 +221,19 @@ def main():
     while (samples_left >= frame_size_samples) and (new_position == seek_position):
         # Update S-ADM frame counter and update (compress) metadata payload for this frame
         update_frame_format_id(frame_format, frame_no)
+        frame_format.set('duration', f'00:00:00.0{frame_size_samples:0>4}S48000')
         tree_str = Et.tostring(root, encoding='utf-8',).decode()
         mga_file_h.add_sadm_xml(xml_decl + tree_str)
-
         cadence_counter = (cadence_counter + 1) % len(frame_rate_cadence)
         new_position = audio_wav_file.seek(seek_position)
+
         if bits_per_sample == "16":
             audio_frame = audio_wav_file.read(frame_size_samples, dtype="int16")
             mga_file_h.write_audio(audio_frame.tobytes())
         else:
             audio_frame = audio_wav_file.read(frame_size_samples, dtype="int32")
             mga_file_h.write_audio(ndarray_to_24bits_bytes(audio_frame))
+
         # update counters
         seek_position += frame_size_samples
         new_position = audio_wav_file.seek(seek_position)
@@ -246,6 +252,16 @@ def main():
         mga_file_h.print_debug()
     mga_file_h.close()
     print("\nMGA File successfully created")
+    root = Et.Element("root")
+
+    Et.SubElement(root, "channels").text = str(audio_wav_file.channels)
+    Et.SubElement(root, "bitDepth").text = str(bits_per_sample)
+    Et.SubElement(root, "samplingRate").text = str(audio_wav_file.samplerate)
+
+    tree = Et.ElementTree(root)
+    filename_stem, filename_ext = os.path.splitext(filename)
+    tree.write(filename_stem + ".audio_info.xml")
+
 
 
 if __name__ == '__main__':

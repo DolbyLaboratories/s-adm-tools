@@ -153,12 +153,15 @@ class MGAFile:
     def add_sadm_xml(self, sadm_xml):
         if self.mode != 'w':
             raise Exception('Invalid Mode')
+
         if self.no_compress:
-            self.metadata_payload_bytes = bytes(sadm_xml, 'utf-8')
+            version_format_bytes = b'\x00\x00' # version = 0, format = 0
+            self.metadata_payload_bytes = version_format_bytes + bytes(sadm_xml, 'utf-8')
         else:
+            version_format_bytes = b'\x00\x01' # version = 0, format = 1
             bytes_to_compress = bytes(''.join(sadm_xml), 'utf-8')
             gzip_compress = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
-            self.metadata_payload_bytes = gzip_compress.compress(bytes_to_compress) + gzip_compress.flush()
+            self.metadata_payload_bytes = version_format_bytes + gzip_compress.compress(bytes_to_compress) + gzip_compress.flush()
             if self.debug:
                 verify_bytes = zlib.decompress(self.metadata_payload_bytes, 15 + 32)
                 if verify_bytes != bytes_to_compress:
@@ -168,9 +171,9 @@ class MGAFile:
                     print('Compression verification passed')
 
         ber_length_bytes = ber_length_encode(len(self.metadata_payload_bytes))
-        mga_frame_length: int = 3 + len(ber_length_bytes) + len(self.metadata_payload_bytes)
+        mga_frame_length: int = 1 + len(ber_length_bytes) + len(self.metadata_payload_bytes)
 
-        self.metadata_header_bytes = bytearray(9 + len(ber_length_bytes))
+        self.metadata_header_bytes = bytearray(7 + len(ber_length_bytes))
 
         self.metadata_header_bytes[0] = 1 # Index=1, first metadata section
         self.metadata_header_bytes[1] = 0x2 # Identifier = 0x2, single payload beginning with Tag
@@ -180,12 +183,6 @@ class MGAFile:
         self.metadata_header_bytes[5] = mga_frame_length & 0xff
         self.metadata_header_bytes[6] = 0x12  # Serial ADM Payload tag
         self.metadata_header_bytes[7:7 + len(ber_length_bytes)] = ber_length_bytes
-        self.metadata_header_bytes[7 + len(ber_length_bytes)] = 0  # Version
-        if self.no_compress:
-            compress_word = 0
-        else:
-            compress_word = 1
-        self.metadata_header_bytes[8 + len(ber_length_bytes)] = compress_word
 
     def write_audio(self, audio_frame):
 
@@ -232,8 +229,7 @@ class MGAFile:
 
         #SMPTE ST 2127-1 Table
         frame.num_sections = int.from_bytes(self.f.read(1), "big")
-        if frame.num_sections != 2:
-            raise ValueError('Only 2 sections per MGA frame is supported')
+        if frame.num_sections != 2:            raise ValueError('Only 2 sections per MGA frame is supported')
         frame.audio_section = None
         frame.metadata_sections = []
         next_metadata_index = 1
@@ -317,9 +313,9 @@ class MGAFile:
             raise ValueError('ST2109 payload version number not 0')
         sadm_format = int.from_bytes(self.f.read(1), 'big')
         if sadm_format == 0:
-            sadm_xml = self.f.read(length)
+            sadm_xml = self.f.read(length - 2) # length field includes version and format
         elif sadm_format == 1:
-            gzip_data = self.f.read(length)
+            gzip_data = self.f.read(length - 2) # length field includes version and format
             try:
                 sadm_xml = zlib.decompress(gzip_data, 15 + 32)
             except zlib.error:
@@ -345,16 +341,20 @@ class MGAFile:
         bits_per_sample = 0
         samplerate = 0
         for i in range(0, len(uid_elements)):
-            if bits_per_sample == 0:
-                bits_per_sample = int(uid_elements[i].get('bitDepth'))
-            else:
-                if bits_per_sample != int(uid_elements[i].get('bitDepth')):
-                    raise Exception("Bit Depth in file is inconsistent")
-            if samplerate == 0:
-                samplerate = int(uid_elements[i].get('sampleRate'))
-            else:
-                if samplerate != int(uid_elements[i].get('sampleRate')):
-                    raise Exception("Sampling Rate in file is inconsistent")
+            uid_bits_per_sample = uid_elements[i].get('bitDepth')
+            uid_samplerate = uid_elements[i].get('sampleRate')
+            if uid_bits_per_sample != None:
+                if bits_per_sample == 0:
+                    bits_per_sample = int(uid_bits_per_sample)
+                else:
+                    if bits_per_sample != int(uid_bits_per_sample):
+                        raise Exception("Bit Depth in file is inconsistent")
+            if uid_samplerate != None:
+                if samplerate == 0:
+                    samplerate = int(uid_samplerate)
+                else:
+                    if samplerate != int(uid_samplerate):
+                        raise Exception("Sampling Rate in file is inconsistent")
         timecode = frame_format.get('start')
         if bits_per_sample > 0:
             self.info.bits_per_sample = bits_per_sample

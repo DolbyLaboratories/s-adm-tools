@@ -4,6 +4,8 @@
 mkdir -p "$PWD/mga/test/mga_muxer_out"
 mkdir -p "$PWD/mga/test/mga_demuxer_out"
 
+rm -fR $PWD/mga_muxer_out/* $PWD/mga/test/mga_demuxer_out/*
+
 export muxer_exec="python3 $PWD/mga_muxer.py"
 export demuxer_exec="python3 $PWD/mga_demuxer.py"
 
